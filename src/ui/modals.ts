@@ -224,10 +224,10 @@ export class ChangePasswordModal extends Modal {
 }
 
 export class UserTypeModal extends Modal {
-    resolve: (value: 'new' | 'existing' | null) => void;
+    resolve: (value: 'new' | 'existing' | 'recover' | null) => void;
     reject: () => void;
 
-    constructor(app: App, resolve: (value: 'new' | 'existing' | null) => void, reject: () => void) {
+    constructor(app: App, resolve: (value: 'new' | 'existing' | 'recover' | null) => void, reject: () => void) {
         super(app);
         this.resolve = resolve;
         this.reject = reject;
@@ -262,6 +262,22 @@ export class UserTypeModal extends Modal {
                 this.resolve('existing');
                 this.close();
             });
+
+        // 恢复数据选项
+        const recoverButton = new ButtonComponent(buttonContainer);
+        recoverButton
+            .setButtonText('Recover my data')
+            .setClass('custom-modal-button')
+            .onClick(() => {
+                this.resolve('recover');
+                this.close();
+            });
+
+        // 恢复选项说明文字
+        contentEl.createEl('p', {
+            text: 'If you used OBCS cloud storage before, choose "Recover my data" to restore your files.',
+            cls: 'custom-setting-item-description'
+        });
     }
 
     onClose() {

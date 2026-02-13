@@ -4,6 +4,7 @@ import { DEFAULT_PASSWORD, USER_MANAGER_BASE_URL } from "../constants";
 import CloudStoragePlugin from "../main";
 import { ButtonText, ServiceRejectedError, StorageKind } from "../types";
 import { UserTypeModal, RegionModal, FolderSuggestModal, ChangePasswordModal, ChangeEmailModal } from "./modals";
+import { RecoverAccountModal } from "./RecoverAccountModal";
 import { hashPassword, popNotice, validateEmail, validatePassword } from "../utils/common";
 import { getCustomS3Client } from "../uploadManager/obcsS3Client";
 
@@ -59,9 +60,17 @@ export class CloudStorageSettingTab extends PluginSettingTab {
 
     }
 
-    async showUserTypeModal(): Promise<'new' | 'existing' | null> {
+    async showUserTypeModal(): Promise<'new' | 'existing' | 'recover' | null> {
         return new Promise((resolve, reject) => {
             const modal = new UserTypeModal(this.app, resolve, reject);
+            modal.open();
+        });
+    }
+
+    /** 显示恢复弹窗，返回 true 表示恢复成功 */
+    async showRecoverModal(): Promise<boolean> {
+        return new Promise((resolve, reject) => {
+            const modal = new RecoverAccountModal(this.app, this.plugin, resolve, reject);
             modal.open();
         });
     }
@@ -100,6 +109,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
                     this.plugin.settings.selectedRegion = selectedRegion;
                     const tempPassword = await hashPassword(DEFAULT_PASSWORD);
                     await this.registerUser("", tempPassword, selectedRegion!, true);
+                    this.plugin.settings.accountStatus = "existing";
+                }
+            } else if (accountStatus === 'recover') {
+                // 灾难恢复流程
+                const success = await this.showRecoverModal();
+                if (success) {
                     this.plugin.settings.accountStatus = "existing";
                 }
             }

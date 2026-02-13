@@ -2,6 +2,19 @@ import { Platform, requestUrl } from "obsidian";
 import { USER_MANAGER_BASE_URL, VERSION } from "../constants";
 import CloudStoragePlugin from "../main";
 import { handleResponse, popNotice, safeGetSettingsValue } from "../utils/common";
+import { RecoveryLink } from '../recovery/scanVaultLinks';
+
+/** 恢复 API 响应结构 */
+export interface RecoveryResponse {
+    error_code: number;
+    access_token?: string;
+    refresh_token?: string;
+    email?: string;
+    recovered_files?: number;
+    matched_links?: number;
+    total_s3_files?: number;
+    error_message?: string;
+}
 
 export async function apiRequestByAccessToken(plugin: CloudStoragePlugin, method: string, url: string, data: any, token: string | null = null, type: string = 'json') {
     try {
@@ -194,4 +207,32 @@ export async function settingsSaveByRemote(plugin: CloudStoragePlugin, settings:
         return null;
     }
     return null;
+}
+
+/**
+ * 调用灾难恢复 API，重建用户数据库记录。
+ * 不使用 apiRequestByAccessToken（恢复时无 token），直接使用 requestUrl。
+ * 通过 Promise.race 实现 300 秒超时（大账号恢复可能较慢）。
+ */
+export async function recoverAccount(
+    email: string,
+    password: string,      // SHA-256 hash
+    folder_id: string,
+    links: RecoveryLink[]
+): Promise<RecoveryResponse | null> {
+    const TIMEOUT_MS = 300000;  // 300秒超时
+
+    const fetchPromise = requestUrl({
+        url: USER_MANAGER_BASE_URL + '/recover_account',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, folder_id, links }),
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Recovery request timed out (300s)')), TIMEOUT_MS);
+    });
+
+    const response = await Promise.race([fetchPromise, timeoutPromise]);
+    return response.json?.detail ?? null;
 }
