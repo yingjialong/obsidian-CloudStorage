@@ -1,24 +1,38 @@
-import { App, ButtonComponent, Modal, Setting } from 'obsidian';
+import { App, ButtonComponent, Modal, Setting, TFile } from 'obsidian';
 import CloudStoragePlugin from '../main';
-import { hashPassword, popNotice, validateEmail, validatePassword } from '../utils/common';
+import { popNotice, validateEmail } from '../utils/common';
 import { scanVaultForObcsLinks } from '../recovery/scanVaultLinks';
-import { recoverAccount, RecoveryResponse } from '../api/apiRequests';
+import {
+    recoveryPreview,
+    recoveryExecute,
+    RecoveryExecuteResponse,
+    RecoveryPreviewCandidate,
+} from '../api/apiRequests';
+
+interface RecoverySelection {
+    selected: boolean;
+    targetEmail: string;
+    candidate: RecoveryPreviewCandidate;
+}
 
 /**
- * 灾难恢复弹窗（从 UserTypeModal "Recover my data" 入口触发）。
- * 流程：输入邮箱密码 → 扫描 Vault → 调用恢复 API → 保存 token。
- * 沿用现有 Promise resolve 模式（与 UserTypeModal 一致）。
+ * v7 恢复弹窗：两阶段流程
+ * scan -> preview -> 用户选择/编辑邮箱 -> execute -> 生成恢复报告
  */
 export class RecoverAccountModal extends Modal {
     plugin: CloudStoragePlugin;
     resolve: (value: boolean) => void;
     reject: () => void;
 
-    private emailInput: string = '';
-    private passwordInput: string = '';
     private statusEl: HTMLElement;
-    private recoverBtn: ButtonComponent;
-    private backToRegisterBtn: ButtonComponent | null = null;
+    private buttonContainer: HTMLElement;
+    private candidateContainer: HTMLElement;
+    private startBtn: ButtonComponent;
+    private executeBtn: ButtonComponent | null = null;
+
+    private previewId: string | null = null;
+    private selections = new Map<string, RecoverySelection>();
+    private settled = false;
 
     constructor(
         app: App,
@@ -34,191 +48,282 @@ export class RecoverAccountModal extends Modal {
 
     onOpen() {
         const { contentEl } = this;
+        contentEl.empty();
 
-        contentEl.createEl('h2', { text: 'Recover Your Data' });
-
+        contentEl.createEl('h2', { text: 'Batch Data Recovery (v7)' });
         contentEl.createEl('p', {
-            text: 'Enter the email and a new password to recover your cloud storage data. We will scan your vault for existing OBCS links to verify ownership.',
+            text: 'This process scans your vault links, previews recoverable accounts, lets you edit target emails, then executes recovery account-by-account.',
             cls: 'custom-setting-item-description'
         });
 
-        // 邮箱输入
-        new Setting(contentEl)
-            .setName('Email')
-            .setDesc('The email you registered with')
-            .addText(text => text
-                .setPlaceholder('your@email.com')
-                .onChange(value => { this.emailInput = value; }));
+        this.statusEl = contentEl.createEl('p', {
+            text: 'Click "Scan and Preview" to begin.',
+            cls: 'recovery-status-text'
+        });
 
-        // 密码输入
-        new Setting(contentEl)
-            .setName('New Password')
-            .setDesc('Set a new password (at least 8 characters)')
-            .addText(text => text
-                .setPlaceholder('At least 8 characters')
-                .onChange(value => { this.passwordInput = value; }));
+        this.candidateContainer = contentEl.createDiv({ cls: 'recovery-candidate-container' });
+        this.buttonContainer = contentEl.createDiv({ cls: 'custom-modal-button-container' });
 
-        // 进度状态显示
-        this.statusEl = contentEl.createEl('p', { text: '', cls: 'recovery-status-text' });
-
-        // 按钮容器
-        const buttonContainer = contentEl.createDiv({ cls: 'custom-modal-button-container' });
-
-        // 开始恢复按钮
-        this.recoverBtn = new ButtonComponent(buttonContainer);
-        this.recoverBtn
-            .setButtonText('Start Recovery')
+        this.startBtn = new ButtonComponent(this.buttonContainer);
+        this.startBtn
+            .setButtonText('Scan and Preview')
             .setCta()
-            .onClick(() => this.startRecovery());
+            .onClick(() => this.startPreview());
     }
 
-    /**
-     * 执行恢复流程：校验 → 扫描 → API 调用 → 保存 token。
-     * 支持多 folder_id：发送所有候选让服务端逐个尝试。
-     */
-    private async startRecovery() {
-        // 1. 校验输入
-        if (!validateEmail(this.emailInput)) {
-            popNotice(true, 'Please enter a valid email address.');
-            return;
-        }
-        if (!validatePassword(this.passwordInput)) {
-            popNotice(true, 'Password must be at least 8 characters.');
-            return;
-        }
+    private setStatus(text: string) {
+        this.statusEl.setText(text);
+    }
 
-        // 禁用按钮，防止重复点击
-        this.recoverBtn.setDisabled(true);
-        this.removeBackToRegisterBtn();
+    private settle(result: boolean) {
+        if (this.settled) return;
+        this.settled = true;
+        this.resolve(result);
+    }
+
+    private async startPreview() {
+        this.startBtn.setDisabled(true);
+        this.candidateContainer.empty();
+        this.selections.clear();
+        this.previewId = null;
 
         try {
-            // 2. 扫描 Vault
             this.setStatus('Scanning vault for OBCS links...');
             const scanResult = await scanVaultForObcsLinks(this.app);
-            console.info('Recovery scan result:', scanResult);
 
-            // 3. 检查扫描结果
-            if (scanResult.folder_ids.length === 0 && scanResult.links.length === 0) {
-                // 没有找到任何链接
-                this.setStatus('No OBCS links found in your vault. Cannot perform self-service recovery. Please contact support@antmight.com');
-                this.showBackToRegisterBtn();
-                this.recoverBtn.setDisabled(false);
+            if (scanResult.folder_ids.length === 0 || scanResult.links.length === 0) {
+                this.setStatus('No valid OBCS links found. Cannot perform self-service recovery.');
+                this.startBtn.setDisabled(false);
                 return;
             }
 
-            if (scanResult.folder_ids.length === 0 && scanResult.links.length > 0) {
-                // 找到链接但无法提取 folder_id（异常情况）
-                this.setStatus('Found links but could not extract folder IDs. Please contact support@antmight.com');
-                this.showBackToRegisterBtn();
-                this.recoverBtn.setDisabled(false);
+            this.setStatus(`Previewing candidates from ${scanResult.folder_ids.length} folder_id(s)...`);
+            const preview = await recoveryPreview(scanResult.folder_ids, scanResult.links);
+            if (!preview) {
+                this.setStatus('Preview request failed: no response.');
+                this.startBtn.setDisabled(false);
                 return;
             }
 
-            this.setStatus(`Found ${scanResult.links.length} files (scanned ${scanResult.scanned_files} notes). Recovering...`);
-
-            // 4. 调用恢复 API（传所有 folder_ids，让服务端逐个尝试）
-            const hashedPassword = await hashPassword(this.passwordInput);
-            if (!hashedPassword) {
-                this.setStatus('Password hashing failed.');
-                this.recoverBtn.setDisabled(false);
+            if (preview.error_code !== 0 || !preview.preview_id || !preview.candidates) {
+                this.setStatus(`Preview failed: ${preview.error_message ?? `error_code=${preview.error_code}`}`);
+                this.startBtn.setDisabled(false);
                 return;
             }
 
-            let response: RecoveryResponse | null;
-            try {
-                response = await recoverAccount(
-                    this.emailInput,
-                    hashedPassword,
-                    null,                      // 不再使用单个 folder_id
-                    scanResult.folder_ids,     // 传所有候选
-                    scanResult.links
-                );
-            } catch (error: any) {
-                // 超时或网络错误处理
-                console.error('Recovery API error:', error);
-                this.setStatus(
-                    'Recovery request timed out or failed. The recovery may still be processing on the server. ' +
-                    'Please try logging in with your email and password to check.'
-                );
-                this.showBackToRegisterBtn();
-                this.recoverBtn.setDisabled(false);
-                return;
-            }
-
-            if (!response) {
-                this.setStatus('Recovery failed: no response from server.');
-                this.showBackToRegisterBtn();
-                this.recoverBtn.setDisabled(false);
-                return;
-            }
-
-            // 5. 处理响应
-            if (response.error_code === 0) {
-                // 恢复成功 — 保存 token 和邮箱
-                this.plugin.settings.userInfo.access_token = response.access_token ?? null;
-                this.plugin.settings.userInfo.refresh_token = response.refresh_token ?? null;
-                this.plugin.settings.userInfo.email = response.email ?? this.emailInput;
-                await this.plugin.saveSettings();
-
-                this.setStatus(
-                    `Recovery successful! Restored ${response.recovered_files} files ` +
-                    `(${response.matched_links} links matched).`
-                );
-                popNotice(true, 'Account recovered successfully!');
-
-                // 短暂延迟后关闭弹窗
-                setTimeout(() => {
-                    this.resolve(true);
-                    this.close();
-                }, 1500);
-                return;
-            }
-
-            // 恢复失败 — 显示服务端错误信息
-            const errorMsg = response.error_message ?? `Error code: ${response.error_code}`;
-            this.setStatus(`Recovery failed: ${errorMsg}`);
-            this.showBackToRegisterBtn();
-            this.recoverBtn.setDisabled(false);
-
+            this.previewId = preview.preview_id;
+            this.renderCandidates(preview.candidates);
+            this.setStatus(
+                `Preview ready: ${preview.candidates.length} candidate(s), expires in ${preview.expires_in ?? 0}s.`
+            );
         } catch (error: any) {
-            console.error('Recovery process error:', error);
-            this.setStatus(`An unexpected error occurred: ${error.message ?? error}`);
-            this.showBackToRegisterBtn();
-            this.recoverBtn.setDisabled(false);
+            console.error('Recovery preview error:', error);
+            this.setStatus(`Preview error: ${error?.message ?? error}`);
+        } finally {
+            this.startBtn.setDisabled(false);
         }
     }
 
-    /** 更新状态文字 */
-    private setStatus(text: string) {
-        this.statusEl.textContent = text;
-    }
+    private renderCandidates(candidates: RecoveryPreviewCandidate[]) {
+        this.candidateContainer.empty();
 
-    /** 显示"返回注册"按钮（恢复失败时） */
-    private showBackToRegisterBtn() {
-        if (this.backToRegisterBtn) return;
-        const container = this.contentEl.querySelector('.custom-modal-button-container');
-        if (!container) return;
-        this.backToRegisterBtn = new ButtonComponent(container as HTMLElement);
-        this.backToRegisterBtn
-            .setButtonText('Go back to register')
-            .onClick(() => {
-                this.resolve(false);
-                this.close();
+        for (const candidate of candidates) {
+            const isEligible = candidate.status === 'ELIGIBLE';
+
+            this.selections.set(candidate.candidate_id, {
+                selected: isEligible,
+                targetEmail: candidate.default_email,
+                candidate,
             });
+
+            new Setting(this.candidateContainer)
+                .setName(`${candidate.folder_id} · ${candidate.status}`)
+                .setDesc(
+                    `folder=${candidate.folder_name} | matched=${candidate.matched_links}/${candidate.relevant_links} | files=${candidate.total_s3_files}`
+                )
+                .addToggle(toggle => {
+                    toggle
+                        .setValue(isEligible)
+                        .setDisabled(!isEligible)
+                        .onChange(value => {
+                            const current = this.selections.get(candidate.candidate_id);
+                            if (!current) return;
+                            current.selected = value;
+                        });
+                })
+                .addText(text => {
+                    text
+                        .setPlaceholder('target email')
+                        .setValue(candidate.default_email)
+                        .setDisabled(!isEligible)
+                        .onChange(value => {
+                            const current = this.selections.get(candidate.candidate_id);
+                            if (!current) return;
+                            current.targetEmail = value.trim();
+                        });
+                });
+        }
+
+        if (!this.executeBtn) {
+            this.executeBtn = new ButtonComponent(this.buttonContainer);
+            this.executeBtn
+                .setButtonText('Execute Recovery')
+                .setCta()
+                .onClick(() => this.executeRecovery());
+        }
     }
 
-    /** 移除"返回注册"按钮 */
-    private removeBackToRegisterBtn() {
-        if (this.backToRegisterBtn) {
-            this.backToRegisterBtn.buttonEl.remove();
-            this.backToRegisterBtn = null;
+    private async executeRecovery() {
+        if (!this.previewId) {
+            this.setStatus('No preview_id found. Please run preview first.');
+            return;
         }
+
+        const recoveries = [] as Array<{ candidate_id: string; target_email: string }>;
+        for (const [candidateId, selection] of this.selections) {
+            if (!selection.selected) continue;
+            if (!validateEmail(selection.targetEmail)) {
+                this.setStatus(`Invalid email: ${selection.targetEmail}`);
+                return;
+            }
+            recoveries.push({ candidate_id: candidateId, target_email: selection.targetEmail });
+        }
+
+        if (recoveries.length === 0) {
+            this.setStatus('Please select at least one eligible candidate.');
+            return;
+        }
+
+        this.startBtn.setDisabled(true);
+        this.executeBtn?.setDisabled(true);
+
+        try {
+            this.setStatus(`Executing recovery for ${recoveries.length} candidate(s)...`);
+            const executeResp = await recoveryExecute(this.previewId, recoveries);
+            if (!executeResp) {
+                this.setStatus('Execute request failed: no response.');
+                return;
+            }
+
+            const summary = executeResp.summary;
+            const successCount = summary?.total_success ?? 0;
+            const failedCount = summary?.total_failed ?? 0;
+            const skippedCount = summary?.total_skipped ?? 0;
+
+            const reportFile = await this.writeRecoveryReport(executeResp);
+            if (reportFile) {
+                this.showReportSavedModal(reportFile);
+            }
+
+            if (successCount > 0 && executeResp.results) {
+                const firstSuccess = executeResp.results.find(r => r.status === 'SUCCESS');
+                if (firstSuccess) {
+                    this.plugin.settings.userInfo.email = firstSuccess.target_email;
+                    this.plugin.settings.userInfo.access_token = null;
+                    this.plugin.settings.userInfo.refresh_token = null;
+                    await this.plugin.saveSettings();
+                }
+            }
+
+            this.setStatus(`Recovery finished: success=${successCount}, failed=${failedCount}, skipped=${skippedCount}.`);
+
+            if (successCount > 0) {
+                popNotice(true, `Recovery completed. Success=${successCount}, Failed=${failedCount}, Skipped=${skippedCount}`);
+                this.settle(true);
+                this.close();
+            }
+        } catch (error: any) {
+            console.error('Recovery execute error:', error);
+            this.setStatus(`Execute error: ${error?.message ?? error}`);
+        } finally {
+            this.startBtn.setDisabled(false);
+            this.executeBtn?.setDisabled(false);
+        }
+    }
+
+    private async writeRecoveryReport(executeResp: RecoveryExecuteResponse): Promise<TFile | null> {
+        const now = new Date();
+        const stamp = now
+            .toISOString()
+            .replace(/[-:]/g, '')
+            .replace(/\..+/, '')
+            .replace('T', '-');
+
+        const summary = executeResp.summary;
+        const results = executeResp.results ?? [];
+
+        const lines: string[] = [];
+        lines.push('# OBCS Recovery Report');
+        lines.push('');
+        lines.push(`- Generated: ${now.toISOString()}`);
+        lines.push(`- Preview ID: ${executeResp.preview_id ?? 'N/A'}`);
+        lines.push(`- Overall Error Code: ${executeResp.error_code}`);
+        lines.push(`- Total Requested: ${summary?.total_requested ?? 0}`);
+        lines.push(`- Total Success: ${summary?.total_success ?? 0}`);
+        lines.push(`- Total Failed: ${summary?.total_failed ?? 0}`);
+        lines.push(`- Total Skipped: ${summary?.total_skipped ?? 0}`);
+        lines.push('');
+        lines.push('## Account Results');
+        lines.push('');
+
+        for (const row of results) {
+            lines.push(`### ${row.target_email} (${row.status})`);
+            lines.push(`- folder_id: ${row.folder_id}`);
+            lines.push(`- error_code: ${row.error_code}`);
+            lines.push(`- recovered_files: ${row.recovered_files}`);
+            lines.push(`- password_mode: ${row.password_mode}`);
+            if (row.password_mode === 'DEFAULT_DM_PASSWORD') {
+                lines.push(`- default_password: ${'Obcs_88py'} (Please change password/email after login)`);
+            } else {
+                lines.push(`- reset_email_sent: ${row.reset_email_sent ? 'yes' : 'no'}`);
+                lines.push('- next_step: Use password reset email link to set your password, then login.');
+            }
+            if (row.error_message) {
+                lines.push(`- error_message: ${row.error_message}`);
+            }
+            lines.push('');
+        }
+
+        const base = `OBCS-Recovery-Report-${stamp}`;
+        let path = `${base}.md`;
+        let suffix = 1;
+        while (this.app.vault.getAbstractFileByPath(path)) {
+            path = `${base}-${suffix}.md`;
+            suffix += 1;
+        }
+
+        return await this.app.vault.create(path, lines.join('\n'));
+    }
+
+    private showReportSavedModal(file: TFile) {
+        const adapter: any = this.app.vault.adapter as any;
+        const basePath = typeof adapter?.getBasePath === 'function' ? adapter.getBasePath() : '';
+        const absolutePath = basePath ? `${basePath}/${file.path}` : file.path;
+
+        const modal = new Modal(this.app);
+        modal.onOpen = () => {
+            const { contentEl } = modal;
+            contentEl.createEl('h3', { text: 'Recovery report created' });
+            contentEl.createEl('p', { text: absolutePath });
+
+            const container = contentEl.createDiv({ cls: 'custom-modal-button-container' });
+            new ButtonComponent(container)
+                .setButtonText('Open report')
+                .setCta()
+                .onClick(async () => {
+                    await this.app.workspace.getLeaf(true).openFile(file);
+                    modal.close();
+                });
+            new ButtonComponent(container)
+                .setButtonText('Close')
+                .onClick(() => modal.close());
+        };
+        modal.open();
     }
 
     onClose() {
         const { contentEl } = this;
         contentEl.empty();
-        // 如果用户直接关闭弹窗（没有走 resolve），返回 false
-        this.resolve(false);
+        this.settle(false);
     }
 }
