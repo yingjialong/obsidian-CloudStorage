@@ -17,6 +17,60 @@ export interface RecoveryResponse {
     password_reset_sent?: boolean;  // 恢复后是否已发送密码重置链接
 }
 
+export interface RecoveryPreviewCandidate {
+    candidate_id: string;
+    folder_id: string;
+    folder_name: string;
+    region: string;
+    total_s3_files: number;
+    matched_links: number;
+    relevant_links: number;
+    default_email: string;
+    email_guess_confidence: 'high' | 'low';
+    status: 'ELIGIBLE' | 'ALREADY_RECOVERED' | 'TOO_MANY_FILES' | 'VERIFY_FAILED' | 'VERIFY_FAILED_NO_RELEVANT_LINKS';
+    password_mode_default: 'DEFAULT_DM_PASSWORD' | 'RESET_EMAIL_LINK';
+}
+
+export interface RecoveryPreviewResponse {
+    error_code: number;
+    error_message?: string;
+    preview_id?: string;
+    expires_in?: number;
+    candidates?: RecoveryPreviewCandidate[];
+}
+
+export interface RecoveryExecuteItem {
+    candidate_id: string;
+    target_email: string;
+}
+
+export interface RecoveryExecuteResult {
+    candidate_id: string;
+    folder_id: string;
+    target_email: string;
+    status: 'SUCCESS' | 'FAILED' | 'SKIPPED';
+    error_code: number;
+    error_message?: string;
+    recovered_files: number;
+    password_mode: 'DEFAULT_DM_PASSWORD' | 'RESET_EMAIL_LINK';
+    reset_email_sent: boolean;
+}
+
+export interface RecoveryExecuteSummary {
+    total_requested: number;
+    total_success: number;
+    total_failed: number;
+    total_skipped: number;
+}
+
+export interface RecoveryExecuteResponse {
+    error_code: number;
+    error_message?: string;
+    preview_id?: string;
+    results?: RecoveryExecuteResult[];
+    summary?: RecoveryExecuteSummary;
+}
+
 export async function apiRequestByAccessToken(plugin: CloudStoragePlugin, method: string, url: string, data: any, token: string | null = null, type: string = 'json') {
     try {
         const response = await requestUrl({
@@ -219,6 +273,32 @@ export async function settingsSaveByRemote(plugin: CloudStoragePlugin, settings:
         return null;
     }
     return null;
+}
+
+export async function recoveryPreview(
+    folder_ids: string[],
+    links: RecoveryLink[]
+): Promise<RecoveryPreviewResponse | null> {
+    const response = await requestUrl({
+        url: USER_MANAGER_BASE_URL + '/recovery/preview',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_ids, links }),
+    });
+    return response.json?.detail ?? null;
+}
+
+export async function recoveryExecute(
+    preview_id: string,
+    recoveries: RecoveryExecuteItem[]
+): Promise<RecoveryExecuteResponse | null> {
+    const response = await requestUrl({
+        url: USER_MANAGER_BASE_URL + '/recovery/execute',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preview_id, recoveries }),
+    });
+    return response.json?.detail ?? null;
 }
 
 /**

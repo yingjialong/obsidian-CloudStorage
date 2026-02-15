@@ -65,9 +65,10 @@ export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
             // 收集 folder_id 及其关联链接数
             folderIdCountMap.set(folder_id, (folderIdCountMap.get(folder_id) || 0) + 1);
 
-            // 按 file_name 去重，保留第一个匹配
-            if (!linkMap.has(file_name)) {
-                linkMap.set(file_name, { file_name, code, link_type, folder_id });
+            // 按 folder_id + file_name 去重，避免多账号同名文件互相覆盖
+            const dedupeKey = `${folder_id}::${file_name}`;
+            if (!linkMap.has(dedupeKey)) {
+                linkMap.set(dedupeKey, { file_name, code, link_type, folder_id });
             }
         }
     }
