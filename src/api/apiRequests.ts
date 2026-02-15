@@ -14,6 +14,7 @@ export interface RecoveryResponse {
     matched_links?: number;
     total_s3_files?: number;
     error_message?: string;
+    password_reset_sent?: boolean;  // 恢复后是否已发送密码重置链接
 }
 
 export async function apiRequestByAccessToken(plugin: CloudStoragePlugin, method: string, url: string, data: any, token: string | null = null, type: string = 'json') {
@@ -110,6 +111,11 @@ export async function apiRequestByRefreshToken(plugin: CloudStoragePlugin, metho
         else if (response.status === 200 && response.json.detail.error_code === 0) {
             console.debug('apiRequestByRefreshToken:', response);
             return response.json.detail;
+        } else if (response.status === 200 && response.json.detail.error_code === 9009) {
+            // 恢复模式：用户在DB中不存在，需要强制登出进入恢复流程
+            console.info('RECOVERY_REQUIRED: user not found in DB, forcing logout');
+            popNotice(true, 'Your account needs recovery. Please login and follow the recovery steps.');
+            return null;
         } else if (response.status === 200 && response.json.detail.error_code === 6001) {
             // Invalid access token, please relogin
             popNotice(true, 'Error: Invalid access token. Please log in again.');
@@ -141,6 +147,12 @@ export async function refreshAccessToken(plugin: CloudStoragePlugin) {
             console.info('Refresh access token success');
             return response.access_token;
         }
+        // response 为 null 时可能是 RECOVERY_REQUIRED (9009)
+        // apiRequestByRefreshToken 已显示通知，这里强制清除 token
+        plugin.settings.userInfo.access_token = null;
+        plugin.settings.userInfo.refresh_token = null;
+        await plugin.saveSettings();
+        return null;
     } catch (error) {
         console.error('getAccessToken', error);
         popNotice(true, 'Failed to get access token');
@@ -213,20 +225,36 @@ export async function settingsSaveByRemote(plugin: CloudStoragePlugin, settings:
  * 调用灾难恢复 API，重建用户数据库记录。
  * 不使用 apiRequestByAccessToken（恢复时无 token），直接使用 requestUrl。
  * 通过 Promise.race 实现 300 秒超时（大账号恢复可能较慢）。
+ *
+ * @param email - 用户邮箱
+ * @param password - SHA-256 hash（可选，为空则服务端生成随机密码并发重置链接）
+ * @param folder_id - 单个 folder_id（向后兼容，可选）
+ * @param folder_ids - 多个候选 folder_id（新增，可选）
+ * @param links - 从 vault 扫描到的恢复链接
  */
 export async function recoverAccount(
     email: string,
-    password: string,      // SHA-256 hash
-    folder_id: string,
+    password: string | null,          // SHA-256 hash（可选）
+    folder_id: string | null,         // 向后兼容（可选）
+    folder_ids: string[] | null,      // 多个候选（新增）
     links: RecoveryLink[]
 ): Promise<RecoveryResponse | null> {
     const TIMEOUT_MS = 300000;  // 300秒超时
+
+    // 构建请求体：仅传入有值的字段
+    const body: Record<string, unknown> = { email, links };
+    if (password) body.password = password;
+    if (folder_ids && folder_ids.length > 0) {
+        body.folder_ids = folder_ids;
+    } else if (folder_id) {
+        body.folder_id = folder_id;
+    }
 
     const fetchPromise = requestUrl({
         url: USER_MANAGER_BASE_URL + '/recover_account',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, folder_id, links }),
+        body: JSON.stringify(body),
     });
 
     const timeoutPromise = new Promise<never>((_, reject) => {

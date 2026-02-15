@@ -1,10 +1,11 @@
-import { PluginSettingTab, App, Setting } from "obsidian";
+import { PluginSettingTab, App, Setting, requestUrl } from "obsidian";
 import { apiRequestByAccessToken, actionDone, getTempToken, apiRequestByRefreshToken, settingsSaveByRemote } from "../api/apiRequests";
 import { DEFAULT_PASSWORD, USER_MANAGER_BASE_URL } from "../constants";
 import CloudStoragePlugin from "../main";
 import { ButtonText, ServiceRejectedError, StorageKind } from "../types";
-import { UserTypeModal, RegionModal, FolderSuggestModal, ChangePasswordModal, ChangeEmailModal } from "./modals";
+import { UserTypeModal, RegionModal, FolderSuggestModal, ChangePasswordModal, ChangeEmailModal, AccountNotFoundModal } from "./modals";
 import { RecoverAccountModal } from "./RecoverAccountModal";
+import { LoginRecoveryModal } from "./LoginRecoveryModal";
 import { hashPassword, popNotice, validateEmail, validatePassword } from "../utils/common";
 import { getCustomS3Client } from "../uploadManager/obcsS3Client";
 
@@ -893,21 +894,109 @@ export class CloudStorageSettingTab extends PluginSettingTab {
         }
     }
 
+    /**
+     * 登录用户，区分不同错误码以支持恢复流程。
+     * - 0: 登录成功
+     * - 1002: 用户不存在 → 引导进入恢复流程
+     * - 1003: 密码错误
+     * - 其他: 显示服务端错误信息
+     */
     private async loginUser(email: string, password: string) {
         actionDone(this.plugin, "loginUser");
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/login', { email, password });
+            // 直接使用 requestUrl 以获取原始 error_code（不走 apiRequestByAccessToken 的通用处理）
+            const response = await requestUrl({
+                url: USER_MANAGER_BASE_URL + '/login',
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password }),
+            });
+            const detail = response.json?.detail;
+            if (!detail) {
+                popNotice(true, 'Login failed: no response.');
+                return;
+            }
 
-            if (response) {
-                this.plugin.settings.userInfo.access_token = response.access_token;
-                this.plugin.settings.userInfo.refresh_token = response.refresh_token;
+            if (detail.error_code === 0) {
+                // 登录成功
+                this.plugin.settings.userInfo.access_token = detail.access_token;
+                this.plugin.settings.userInfo.refresh_token = detail.refresh_token;
                 await this.plugin.saveSettings();
                 this.display();
-                // initS3Client(this.plugin);
+                return;
             }
+            if (detail.error_code === 1002) {
+                // 用户不存在 → 引导恢复
+                await this.handleUserNotFound(email);
+                return;
+            }
+            // 其他错误（1003 密码错误等）
+            popNotice(true, detail.error_message || 'Login failed.');
         } catch (error) {
             console.error('Login failed:', error);
             popNotice(true, 'Login failed. Please check your network connection and try again.');
+        }
+    }
+
+    /**
+     * 处理登录时"用户不存在"的情况。
+     * 弹出确认对话框 → 打开恢复 Modal → 根据结果注册或恢复。
+     */
+    private async handleUserNotFound(email: string) {
+        // 1. 确认对话框：用户确认邮箱是否正确
+        const confirmed = await this.showAccountNotFoundModal(email);
+        if (!confirmed) return;
+
+        // 2. 打开登录恢复 Modal
+        const result = await this.showLoginRecoveryModal(email);
+        if (result === 'recovered') {
+            this.plugin.settings.accountStatus = 'existing';
+            await this.plugin.saveSettings();
+            this.display();
+        } else if (result === 'register') {
+            await this.registerAsNewUser(email);
+        }
+        // 'cancelled' 不做任何操作
+    }
+
+    /**
+     * 显示 AccountNotFoundModal，返回用户是否确认邮箱正确。
+     */
+    private async showAccountNotFoundModal(email: string): Promise<boolean> {
+        return new Promise((resolve) => {
+            const modal = new AccountNotFoundModal(this.app, email, resolve);
+            modal.open();
+        });
+    }
+
+    /**
+     * 显示 LoginRecoveryModal，返回恢复结果。
+     */
+    private async showLoginRecoveryModal(email: string): Promise<'recovered' | 'register' | 'cancelled'> {
+        return new Promise((resolve) => {
+            const modal = new LoginRecoveryModal(this.app, this.plugin, email, resolve);
+            modal.open();
+        });
+    }
+
+    /**
+     * 恢复失败后注册为新用户（从恢复流程跳转）。
+     * 选择区域 → 调用注册 API → 如果被邮箱黑名单拦截则显示提示。
+     */
+    private async registerAsNewUser(email: string) {
+        const selectedRegion = await this.showRegionModal();
+        if (!selectedRegion) return;
+
+        this.plugin.settings.selectedRegion = selectedRegion;
+        const tempPassword = await hashPassword(DEFAULT_PASSWORD);
+        try {
+            await this.registerUser(email, tempPassword, selectedRegion, true);
+            this.plugin.settings.accountStatus = "existing";
+            await this.plugin.saveSettings();
+            popNotice(true, `Registered! Default password: ${DEFAULT_PASSWORD}`);
+        } catch (error) {
+            // 可能是 RECOVERY_EMAIL_BLOCKED (9010) — apiRequestByAccessToken 会通过 handleResponse 显示错误信息
+            console.error('Registration after recovery failed:', error);
         }
     }
 

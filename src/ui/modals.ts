@@ -287,6 +287,67 @@ export class UserTypeModal extends Modal {
     }
 }
 
+/**
+ * 登录时用户不存在的确认对话框。
+ * 用户可以选择"重新输入邮箱"或"邮箱正确，尝试恢复"。
+ */
+export class AccountNotFoundModal extends Modal {
+    email: string;
+    resolve: (confirmed: boolean) => void;
+
+    constructor(app: App, email: string, resolve: (confirmed: boolean) => void) {
+        super(app);
+        this.email = email;
+        this.resolve = resolve;
+    }
+
+    onOpen() {
+        const { contentEl } = this;
+
+        contentEl.createEl('h2', { text: 'Account Not Found' });
+
+        contentEl.createEl('p', {
+            text: `No account found for "${this.email}". This could mean:`
+        });
+
+        const list = contentEl.createEl('ul');
+        list.createEl('li', { text: '1. The email address is incorrect' });
+        list.createEl('li', { text: '2. Your account data was lost due to a database issue' });
+
+        contentEl.createEl('p', {
+            text: 'If your email is correct, we can try to recover your data from cloud storage.',
+            cls: 'custom-setting-item-description'
+        });
+
+        const buttonContainer = contentEl.createDiv({ cls: 'custom-modal-button-container' });
+
+        // "重新输入"按钮
+        const reenterBtn = new ButtonComponent(buttonContainer);
+        reenterBtn
+            .setButtonText('Re-enter email')
+            .onClick(() => {
+                this.resolve(false);
+                this.close();
+            });
+
+        // "邮箱正确，尝试恢复"按钮
+        const recoverBtn = new ButtonComponent(buttonContainer);
+        recoverBtn
+            .setButtonText('Email is correct, try recovery')
+            .setCta()
+            .onClick(() => {
+                this.resolve(true);
+                this.close();
+            });
+    }
+
+    onClose() {
+        const { contentEl } = this;
+        contentEl.empty();
+        this.resolve(false);
+    }
+}
+
 export class ChangeEmailModal extends Modal {
     private resolve: (value: string | null) => void;
     private newEmail: string = '';

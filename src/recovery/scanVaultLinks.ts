@@ -10,7 +10,7 @@ export interface RecoveryLink {
 /** 扫描结果数据结构 */
 export interface ScanResult {
     links: RecoveryLink[];
-    folder_id: string | null;  // 提取到的 folder_id（8位hex），多个时为 null
+    folder_ids: string[];      // 提取到的 folder_id 列表（按关联链接数降序排列，空数组=未找到）
     scanned_files: number;     // 扫描的 md 文件数
     total_links: number;       // 发现的链接总数（含重复）
 }
@@ -18,11 +18,13 @@ export interface ScanResult {
 /**
  * 扫描 Vault 中所有 Markdown 文件，提取 OBCS 云存储链接。
  * 同时匹配 /public/ 和 /private/ 链接，按 file_name 去重。
+ * 支持多 folder_id：收集所有 folder_id 并按关联链接数降序排列。
  */
 export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
     const files = app.vault.getMarkdownFiles();
     const linkMap = new Map<string, RecoveryLink>();
-    const folderIdSet = new Set<string>();
+    // 记录每个 folder_id 关联的链接数（用于排序）
+    const folderIdCountMap = new Map<string, number>();
     let totalLinks = 0;
 
     // 同时匹配 /public/ 和 /private/ 链接
@@ -42,8 +44,8 @@ export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
             const code = match[3];
             const file_name = decodeURIComponent(match[4]);
 
-            // 收集 folder_id
-            folderIdSet.add(folder_id);
+            // 收集 folder_id 及其关联链接数
+            folderIdCountMap.set(folder_id, (folderIdCountMap.get(folder_id) || 0) + 1);
 
             // 按 file_name 去重，保留第一个匹配
             if (!linkMap.has(file_name)) {
@@ -54,21 +56,20 @@ export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
 
     const links = Array.from(linkMap.values());
 
-    // 确定 folder_id：正常情况下只有一个
-    let folder_id: string | null = null;
-    if (folderIdSet.size === 1) {
-        folder_id = Array.from(folderIdSet)[0];
-    } else if (folderIdSet.size > 1) {
-        // 多个 folder_id：中止自助恢复，避免误恢复到错误数据
-        console.warn(`Recovery scan: found ${folderIdSet.size} different folder_ids, cannot auto-recover`);
-        folder_id = null;
+    // 按关联链接数降序排列 folder_id（出现频率最高的优先）
+    const folder_ids = Array.from(folderIdCountMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(entry => entry[0]);
+
+    if (folder_ids.length > 1) {
+        console.info(`Recovery scan: found ${folder_ids.length} different folder_ids, will try all of them`);
     }
 
-    console.info(`Recovery scan complete: ${files.length} files scanned, ${totalLinks} links found, ${links.length} unique files`);
+    console.info(`Recovery scan complete: ${files.length} files scanned, ${totalLinks} links found, ${links.length} unique files, ${folder_ids.length} folder_ids`);
 
     return {
         links,
-        folder_id,
+        folder_ids,
         scanned_files: files.length,
         total_links: totalLinks
     };

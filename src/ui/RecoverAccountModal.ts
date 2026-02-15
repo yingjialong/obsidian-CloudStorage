@@ -5,7 +5,7 @@ import { scanVaultForObcsLinks } from '../recovery/scanVaultLinks';
 import { recoverAccount, RecoveryResponse } from '../api/apiRequests';
 
 /**
- * 灾难恢复弹窗。
+ * 灾难恢复弹窗（从 UserTypeModal "Recover my data" 入口触发）。
  * 流程：输入邮箱密码 → 扫描 Vault → 调用恢复 API → 保存 token。
  * 沿用现有 Promise resolve 模式（与 UserTypeModal 一致）。
  */
@@ -74,6 +74,7 @@ export class RecoverAccountModal extends Modal {
 
     /**
      * 执行恢复流程：校验 → 扫描 → API 调用 → 保存 token。
+     * 支持多 folder_id：发送所有候选让服务端逐个尝试。
      */
     private async startRecovery() {
         // 1. 校验输入
@@ -97,7 +98,7 @@ export class RecoverAccountModal extends Modal {
             console.info('Recovery scan result:', scanResult);
 
             // 3. 检查扫描结果
-            if (scanResult.folder_id === null && scanResult.links.length === 0) {
+            if (scanResult.folder_ids.length === 0 && scanResult.links.length === 0) {
                 // 没有找到任何链接
                 this.setStatus('No OBCS links found in your vault. Cannot perform self-service recovery. Please contact support@antmight.com');
                 this.showBackToRegisterBtn();
@@ -105,9 +106,9 @@ export class RecoverAccountModal extends Modal {
                 return;
             }
 
-            if (scanResult.folder_id === null && scanResult.links.length > 0) {
-                // 找到链接但有多个 folder_id
-                this.setStatus('Multiple cloud storage sources detected. Cannot auto-recover. Please contact support@antmight.com');
+            if (scanResult.folder_ids.length === 0 && scanResult.links.length > 0) {
+                // 找到链接但无法提取 folder_id（异常情况）
+                this.setStatus('Found links but could not extract folder IDs. Please contact support@antmight.com');
                 this.showBackToRegisterBtn();
                 this.recoverBtn.setDisabled(false);
                 return;
@@ -115,7 +116,7 @@ export class RecoverAccountModal extends Modal {
 
             this.setStatus(`Found ${scanResult.links.length} files (scanned ${scanResult.scanned_files} notes). Recovering...`);
 
-            // 4. 调用恢复 API
+            // 4. 调用恢复 API（传所有 folder_ids，让服务端逐个尝试）
             const hashedPassword = await hashPassword(this.passwordInput);
             if (!hashedPassword) {
                 this.setStatus('Password hashing failed.');
@@ -128,7 +129,8 @@ export class RecoverAccountModal extends Modal {
                 response = await recoverAccount(
                     this.emailInput,
                     hashedPassword,
-                    scanResult.folder_id!,
+                    null,                      // 不再使用单个 folder_id
+                    scanResult.folder_ids,     // 传所有候选
                     scanResult.links
                 );
             } catch (error: any) {
