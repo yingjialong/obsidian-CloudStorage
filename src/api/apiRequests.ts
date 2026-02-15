@@ -279,12 +279,19 @@ export async function recoveryPreview(
     folder_ids: string[],
     links: RecoveryLink[]
 ): Promise<RecoveryPreviewResponse | null> {
-    const response = await requestUrl({
+    const TIMEOUT_MS = 120000;  // 120s 超时（preview 涉及 S3 全量扫描）
+
+    const fetchPromise = requestUrl({
         url: USER_MANAGER_BASE_URL + '/recovery/preview',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ folder_ids, links }),
     });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Preview request timed out (120s)')), TIMEOUT_MS);
+    });
+
+    const response = await Promise.race([fetchPromise, timeoutPromise]);
     return response.json?.detail ?? null;
 }
 
@@ -292,12 +299,19 @@ export async function recoveryExecute(
     preview_id: string,
     recoveries: RecoveryExecuteItem[]
 ): Promise<RecoveryExecuteResponse | null> {
-    const response = await requestUrl({
+    const TIMEOUT_MS = 300000;  // 300s 超时（execute 涉及批量数据库写入 + 邮件发送）
+
+    const fetchPromise = requestUrl({
         url: USER_MANAGER_BASE_URL + '/recovery/execute',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ preview_id, recoveries }),
     });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Execute request timed out (300s)')), TIMEOUT_MS);
+    });
+
+    const response = await Promise.race([fetchPromise, timeoutPromise]);
     return response.json?.detail ?? null;
 }
 

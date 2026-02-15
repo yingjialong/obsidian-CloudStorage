@@ -255,6 +255,8 @@ export class RecoverAccountModal extends Modal {
         const lines: string[] = [];
         lines.push('# OBCS Recovery Report');
         lines.push('');
+        lines.push('> **IMPORTANT: This report contains sensitive information (passwords). Please delete it after reading.**');
+        lines.push('');
         lines.push(`- Generated: ${now.toISOString()}`);
         lines.push(`- Preview ID: ${executeResp.preview_id ?? 'N/A'}`);
         lines.push(`- Overall Error Code: ${executeResp.error_code}`);

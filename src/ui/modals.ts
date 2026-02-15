@@ -294,11 +294,18 @@ export class UserTypeModal extends Modal {
 export class AccountNotFoundModal extends Modal {
     email: string;
     resolve: (confirmed: boolean) => void;
+    private settled = false;
 
     constructor(app: App, email: string, resolve: (confirmed: boolean) => void) {
         super(app);
         this.email = email;
         this.resolve = resolve;
+    }
+
+    private settle(result: boolean) {
+        if (this.settled) return;
+        this.settled = true;
+        this.resolve(result);
     }
 
     onOpen() {
@@ -326,7 +333,7 @@ export class AccountNotFoundModal extends Modal {
         reenterBtn
             .setButtonText('Re-enter email')
             .onClick(() => {
-                this.resolve(false);
+                this.settle(false);
                 this.close();
             });
 
@@ -336,7 +343,7 @@ export class AccountNotFoundModal extends Modal {
             .setButtonText('Email is correct, try recovery')
             .setCta()
             .onClick(() => {
-                this.resolve(true);
+                this.settle(true);
                 this.close();
             });
     }
@@ -344,7 +351,7 @@ export class AccountNotFoundModal extends Modal {
     onClose() {
         const { contentEl } = this;
         contentEl.empty();
-        this.resolve(false);
+        this.settle(false);
     }
 }
 
