@@ -5,6 +5,7 @@ export interface RecoveryLink {
     file_name: string;
     code: string;              // 10位hex
     link_type: 'public' | 'private';
+    folder_id: string;         // 8位hex，链接所属的 folder_id
 }
 
 /** 扫描结果数据结构 */
@@ -28,8 +29,10 @@ export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
     let totalLinks = 0;
 
     // 同时匹配 /public/ 和 /private/ 链接
+    // 注意：不排除 ) 字符，因为文件名可能包含合法括号如 (1)
+    // 改用括号平衡算法处理 Markdown 链接语法 [text](url) 中的尾部 )
     const regex = new RegExp(
-        'https?://link\\.obcs\\.top/(public|private)/([a-f0-9]{8})/([a-f0-9]{10})/([^\\s)\\]"\']+)',
+        'https?://link\\.obcs\\.top/(public|private)/([a-f0-9]{8})/([a-f0-9]{10})/([^\\s\\]"\']+)',
         'g'
     );
 
@@ -42,14 +45,29 @@ export async function scanVaultForObcsLinks(app: App): Promise<ScanResult> {
             const link_type = match[1] as 'public' | 'private';
             const folder_id = match[2];
             const code = match[3];
-            const file_name = decodeURIComponent(match[4]);
+
+            // 括号平衡处理：去掉末尾多余的 )（Markdown [text](url) 语法的闭括号）
+            // 文件名如 file_(1)_rest.gif 中的括号是配对的，不会被误删
+            let rawFileName = match[4];
+            let openCount = 0;
+            let closeCount = 0;
+            for (const ch of rawFileName) {
+                if (ch === '(') openCount++;
+                else if (ch === ')') closeCount++;
+            }
+            while (closeCount > openCount && rawFileName.endsWith(')')) {
+                rawFileName = rawFileName.slice(0, -1);
+                closeCount--;
+            }
+
+            const file_name = decodeURIComponent(rawFileName);
 
             // 收集 folder_id 及其关联链接数
             folderIdCountMap.set(folder_id, (folderIdCountMap.get(folder_id) || 0) + 1);
 
             // 按 file_name 去重，保留第一个匹配
             if (!linkMap.has(file_name)) {
-                linkMap.set(file_name, { file_name, code, link_type });
+                linkMap.set(file_name, { file_name, code, link_type, folder_id });
             }
         }
     }
