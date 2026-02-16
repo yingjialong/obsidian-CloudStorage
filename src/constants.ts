@@ -2,7 +2,7 @@ import { CloudStorageSettings } from "./types";
 
 declare const __OBCS_SERVICE_ENV__: "production" | "development" | undefined;
 
-export const VERSION = "1.5.33";
+export const VERSION = "1.6.34";
 // Configuration
 export const PART_MAX_RETRIES = 3;
 export const DEFAULT_MAX_UPLOAD_SIZE = 5 * 1024 * 1024;

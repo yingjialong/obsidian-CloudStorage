@@ -107,7 +107,7 @@ src/
 
 ## Key Configuration
 
-- `manifest.json`: 插件元数据（id: `cloud-storage`，当前版本 `1.5.33`）
+- `manifest.json`: 插件元数据（id: `cloud-storage`，当前版本 `1.6.34`）
 - `src/constants.ts`: API 端点 URL、默认上传大小限制、版本号。本地调试可取消注释本地 URL（注意: constants 中 VERSION 和 manifest.json 中 version 可能不同步）
 
 ## Runtime Dependencies
