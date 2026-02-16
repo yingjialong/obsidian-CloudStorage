@@ -1,6 +1,11 @@
 import { PluginSettingTab, App, Setting, requestUrl } from "obsidian";
 import { apiRequestByAccessToken, actionDone, getTempToken, apiRequestByRefreshToken, settingsSaveByRemote } from "../api/apiRequests";
-import { DEFAULT_PASSWORD, USER_MANAGER_BASE_URL } from "../constants";
+import {
+    DEFAULT_PASSWORD,
+    getUserManagerBaseUrl,
+    getPaymentBaseUrl,
+    getObjectsManagerBaseUrl
+} from "../constants";
 import CloudStoragePlugin from "../main";
 import { ButtonText, ServiceRejectedError, StorageKind } from "../types";
 import { UserTypeModal, RegionModal, FolderSuggestModal, ChangePasswordModal, ChangeEmailModal, AccountNotFoundModal } from "./modals";
@@ -130,7 +135,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
     private async fetchUserInfo(): Promise<void> {
         if (this.plugin.settings.userInfo.access_token && this.plugin.settings.userInfo.access_token) {
             try {
-                const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/user_info', {});
+                const response = await apiRequestByAccessToken(
+                    this.plugin,
+                    "POST",
+                    getUserManagerBaseUrl() + "/user_info",
+                    {}
+                );
                 if (response) {
                     this.userInfo = {
                         email: response.email,
@@ -167,8 +177,8 @@ export class CloudStorageSettingTab extends PluginSettingTab {
 
 
     async openPaymentPage(pay_token: string) {
-        const paymentUrl = `https://pay.obcs.top?token=${pay_token}`;
-        // const paymentUrl = `http://127.0.0.1:5500/payCheckout/index.html?token=${pay_token}`;
+        const paymentUrl = `${getPaymentBaseUrl()}?token=${pay_token}`;
+        console.info("[obcs] open payment page", paymentUrl);
         window.open(paymentUrl, '_blank');
     }
 
@@ -327,7 +337,6 @@ export class CloudStorageSettingTab extends PluginSettingTab {
                     actionDone(this.plugin, ButtonText.Proxy);
                 }));
     }
-
 
     private displayGeneralSettingsSection(containerEl: HTMLElement) {
         const generalSection = containerEl.createEl('div', { cls: 'setting-section' });
@@ -554,7 +563,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
             return;
         }
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/resend_verification', {});
+            const response = await apiRequestByAccessToken(
+                this.plugin,
+                "POST",
+                getUserManagerBaseUrl() + "/resend_verification",
+                {}
+            );
             if (response) {
                 popNotice(true, 'Verification email sent. Please check your inbox.');
             } else {
@@ -634,8 +648,9 @@ export class CloudStorageSettingTab extends PluginSettingTab {
                                 console.error("temp token failed to obtain");
                                 return;
                             }
-                            window.open(`https://files.obcs.top?token=${temp_token}`, '_blank');
-                            // window.open(`http://127.0.0.1:5500/objectsManager/index.html?token=${temp_token}`, '_blank');
+                            const objectsManagerUrl = `${getObjectsManagerBaseUrl()}?token=${temp_token}`;
+                            console.info("[obcs] open objects manager page", objectsManagerUrl);
+                            window.open(objectsManagerUrl, '_blank');
                         } else {
                             popNotice(true, 'Please log in first.');
                         }
@@ -714,7 +729,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
 
     private async refreshStorageUsage(): Promise<boolean> {
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/refresh_storage_usage', {});
+            const response = await apiRequestByAccessToken(
+                this.plugin,
+                "POST",
+                getUserManagerBaseUrl() + "/refresh_storage_usage",
+                {}
+            );
             if (response) {
                 this.userInfo.storageUsed = response.storage_used;
                 this.userInfo.storageLimit = response.storage_limit;
@@ -803,7 +823,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
 
     private async resetPassword(email: string) {
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/send_reset_mail', { "email": email });
+            const response = await apiRequestByAccessToken(
+                this.plugin,
+                "POST",
+                getUserManagerBaseUrl() + "/send_reset_mail",
+                { "email": email }
+            );
 
             if (response) {
                 popNotice(true, 'Password reset email sent. Please check your inbox.');
@@ -872,8 +897,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
         }
 
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/register',
-                { email, password, region });
+            const response = await apiRequestByAccessToken(
+                this.plugin,
+                "POST",
+                getUserManagerBaseUrl() + "/register",
+                { email, password, region }
+            );
 
             if (response) {
                 this.plugin.settings.userInfo.access_token = response.access_token;
@@ -906,7 +935,7 @@ export class CloudStorageSettingTab extends PluginSettingTab {
         try {
             // 直接使用 requestUrl 以获取原始 error_code（不走 apiRequestByAccessToken 的通用处理）
             const response = await requestUrl({
-                url: USER_MANAGER_BASE_URL + '/login',
+                url: getUserManagerBaseUrl() + '/login',
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email, password }),
@@ -1003,7 +1032,12 @@ export class CloudStorageSettingTab extends PluginSettingTab {
     private async logoutUser() {
         actionDone(this.plugin, "logoutUser");
         try {
-            await apiRequestByRefreshToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + '/logout', {});
+            await apiRequestByRefreshToken(
+                this.plugin,
+                "POST",
+                getUserManagerBaseUrl() + "/logout",
+                {}
+            );
         } catch (error) {
             console.error('Logout failed:', error);
         }
@@ -1037,7 +1071,7 @@ export class CloudStorageSettingTab extends PluginSettingTab {
             const response = await apiRequestByAccessToken(
                 this.plugin,
                 'POST',
-                USER_MANAGER_BASE_URL + "/change_email",
+                getUserManagerBaseUrl() + "/change_email",
                 { email }
             );
 

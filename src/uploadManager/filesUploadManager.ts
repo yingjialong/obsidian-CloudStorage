@@ -1,6 +1,6 @@
 import { RequestUrlResponse, TAbstractFile, TFile, TFolder, moment, normalizePath, requestUrl } from "obsidian";
 import { apiRequestByAccessToken } from "../api/apiRequests";
-import { PART_MAX_RETRIES, USER_MANAGER_BASE_URL } from "../constants";
+import { PART_MAX_RETRIES, getUserManagerBaseUrl } from "../constants";
 import CloudStoragePlugin from "../main";
 import { CloudStorageSettings, StorageKind, UploadStatus } from "../types";
 import { CustomS3 } from "../uploadManager/customS3";
@@ -184,16 +184,18 @@ export class FilesUploadManager {
     }
 
     async requestUploadStart(file_hash: string, file_name: string, total_bytes: number) {
+        const userManagerBaseUrl = getUserManagerBaseUrl();
         const response = await apiRequestByAccessToken(this.plugin, 'POST',
-            USER_MANAGER_BASE_URL + '/init_upload',
+            `${userManagerBaseUrl}/init_upload`,
             { file_hash, file_name, total_bytes }
         );
         return response;
     }
 
     async requestCompletedUpload(upload_id: string) {
+        const userManagerBaseUrl = getUserManagerBaseUrl();
         const response = await apiRequestByAccessToken(this.plugin, 'POST',
-            USER_MANAGER_BASE_URL + '/complete_upload',
+            `${userManagerBaseUrl}/complete_upload`,
             {
                 upload_id: upload_id
             }
@@ -202,8 +204,9 @@ export class FilesUploadManager {
     }
 
     async requestNextUpload(upload_id: string, part_number: number, etag: string | null, uploaded_bytes: number) {
+        const userManagerBaseUrl = getUserManagerBaseUrl();
         const response = await apiRequestByAccessToken(this.plugin, 'POST',
-            USER_MANAGER_BASE_URL + '/upload_part',
+            `${userManagerBaseUrl}/upload_part`,
             {
                 upload_id: upload_id,
                 part_number: part_number,

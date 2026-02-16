@@ -1,5 +1,5 @@
 import { Platform, requestUrl } from "obsidian";
-import { USER_MANAGER_BASE_URL, VERSION } from "../constants";
+import { getUserManagerBaseUrl, VERSION } from "../constants";
 import CloudStoragePlugin from "../main";
 import { handleResponse, popNotice, safeGetSettingsValue } from "../utils/common";
 import { RecoveryLink } from '../recovery/scanVaultLinks';
@@ -193,7 +193,13 @@ export async function apiRequestByRefreshToken(plugin: CloudStoragePlugin, metho
 
 export async function refreshAccessToken(plugin: CloudStoragePlugin) {
     try {
-        const response = await apiRequestByRefreshToken(plugin, 'POST', USER_MANAGER_BASE_URL + '/refresh_access_token', {});
+        const userManagerBaseUrl = getUserManagerBaseUrl();
+        const response = await apiRequestByRefreshToken(
+            plugin,
+            "POST",
+            `${userManagerBaseUrl}/refresh_access_token`,
+            {}
+        );
 
         if (response) {
             plugin.settings.userInfo.access_token = response.access_token;
@@ -217,8 +223,9 @@ export async function refreshAccessToken(plugin: CloudStoragePlugin) {
 
 export async function getTempToken(plugin: CloudStoragePlugin, goal: string) {
     try {
+        const userManagerBaseUrl = getUserManagerBaseUrl();
         const response = await requestUrl({
-            url: USER_MANAGER_BASE_URL + '/get_temp_token',
+            url: `${userManagerBaseUrl}/get_temp_token`,
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${plugin.settings.userInfo.access_token}`,
@@ -243,8 +250,9 @@ export async function getTempToken(plugin: CloudStoragePlugin, goal: string) {
 
 export async function actionDone(plugin: CloudStoragePlugin, action: string, data: any = {}) {
     try {
+        const userManagerBaseUrl = getUserManagerBaseUrl();
         const response = await requestUrl({
-            url: USER_MANAGER_BASE_URL + '/action_done',
+            url: `${userManagerBaseUrl}/action_done`,
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${plugin.settings.userInfo.access_token}`,
@@ -268,7 +276,13 @@ export async function actionDone(plugin: CloudStoragePlugin, action: string, dat
 
 export async function settingsSaveByRemote(plugin: CloudStoragePlugin, settings: any = {}) {
     try {
-        const response = await apiRequestByAccessToken(plugin, 'POST', USER_MANAGER_BASE_URL + '/save_settings', settings);
+        const userManagerBaseUrl = getUserManagerBaseUrl();
+        const response = await apiRequestByAccessToken(
+            plugin,
+            "POST",
+            `${userManagerBaseUrl}/save_settings`,
+            settings
+        );
     } catch (error) {
         return null;
     }
@@ -280,9 +294,10 @@ export async function recoveryPreview(
     links: RecoveryLink[]
 ): Promise<RecoveryPreviewResponse | null> {
     const TIMEOUT_MS = 120000;  // 120s 超时（preview 涉及 S3 全量扫描）
+    const userManagerBaseUrl = getUserManagerBaseUrl();
 
     const fetchPromise = requestUrl({
-        url: USER_MANAGER_BASE_URL + '/recovery/preview',
+        url: `${userManagerBaseUrl}/recovery/preview`,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ folder_ids, links }),
@@ -300,9 +315,10 @@ export async function recoveryExecute(
     recoveries: RecoveryExecuteItem[]
 ): Promise<RecoveryExecuteResponse | null> {
     const TIMEOUT_MS = 300000;  // 300s 超时（execute 涉及批量数据库写入 + 邮件发送）
+    const userManagerBaseUrl = getUserManagerBaseUrl();
 
     const fetchPromise = requestUrl({
-        url: USER_MANAGER_BASE_URL + '/recovery/execute',
+        url: `${userManagerBaseUrl}/recovery/execute`,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ preview_id, recoveries }),
@@ -334,6 +350,7 @@ export async function recoverAccount(
     links: RecoveryLink[]
 ): Promise<RecoveryResponse | null> {
     const TIMEOUT_MS = 300000;  // 300秒超时
+    const userManagerBaseUrl = getUserManagerBaseUrl();
 
     // 构建请求体：仅传入有值的字段
     const body: Record<string, unknown> = { email, links };
@@ -345,7 +362,7 @@ export async function recoverAccount(
     }
 
     const fetchPromise = requestUrl({
-        url: USER_MANAGER_BASE_URL + '/recover_account',
+        url: `${userManagerBaseUrl}/recover_account`,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

@@ -1,6 +1,6 @@
 import { Plugin, TFile, TFolder, setIcon } from 'obsidian';
 import { popNotice } from "./utils/common";
-import { DEFAULT_SETTINGS, VERSION, USER_MANAGER_BASE_URL, DEFAULT_MAX_UPLOAD_SIZE } from './constants';
+import { DEFAULT_SETTINGS, VERSION, DEFAULT_MAX_UPLOAD_SIZE, getUserManagerBaseUrl } from './constants';
 import { CloudStorageSettings } from './types';
 import { apiRequestByAccessToken, actionDone } from './api/apiRequests';
 import { Lock, NonBlockingLock } from './utils/Locker';
@@ -408,7 +408,13 @@ export default class CloudStoragePlugin extends Plugin {
         else
             actionDone(plugin, 'upload_plugin');
         const storageType = this.settings.storageType;
-        const response = await apiRequestByAccessToken(this, 'POST', USER_MANAGER_BASE_URL + "/get_user_simple_info", {"storageType":storageType,"version":VERSION});
+        const userManagerBaseUrl = getUserManagerBaseUrl();
+        const response = await apiRequestByAccessToken(
+            this,
+            "POST",
+            `${userManagerBaseUrl}/get_user_simple_info`,
+            { "storageType": storageType, "version": VERSION }
+        );
         if (response) {
             this.userType = response.user_type;
             this.folderName = response.folder_name;

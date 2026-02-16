@@ -10,6 +10,10 @@ if you want to view the source, please visit the github repository of this plugi
 `;
 
 const prod = (process.argv[2] === "production");
+const rawServiceEnv = process.env.OBCS_SERVICE_ENV ?? (prod ? "production" : "development");
+const serviceEnv = rawServiceEnv === "development" ? "development" : "production";
+
+console.info(`[build] OBCS_SERVICE_ENV=${serviceEnv}`);
 
 const context = await esbuild.context({
 	banner: {
@@ -35,6 +39,9 @@ const context = await esbuild.context({
 	format: "cjs",
 	target: "es2018",
 	logLevel: "info",
+	define: {
+		__OBCS_SERVICE_ENV__: JSON.stringify(serviceEnv),
+	},
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
 	outfile: "main.js",

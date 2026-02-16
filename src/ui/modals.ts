@@ -1,6 +1,6 @@
 import { App, ButtonComponent, FuzzySuggestModal, Modal, Setting, TFolder } from 'obsidian';
 import { actionDone, apiRequestByAccessToken } from '../api/apiRequests';
-import { USER_MANAGER_BASE_URL } from '../constants';
+import { getUserManagerBaseUrl } from '../constants';
 import CloudStoragePlugin from '../main';
 import { ButtonText } from '../types';
 import { hashPassword, popNotice, validateEmail, validatePassword } from '../utils/common';
@@ -201,7 +201,8 @@ export class ChangePasswordModal extends Modal {
         }
 
         try {
-            const response = await apiRequestByAccessToken(this.plugin, 'POST', USER_MANAGER_BASE_URL + "/change_password",
+            const userManagerBaseUrl = getUserManagerBaseUrl();
+            const response = await apiRequestByAccessToken(this.plugin, 'POST', `${userManagerBaseUrl}/change_password`,
                 {
                     'old_password': await hashPassword(this.oldPassword),
                     'new_password': await hashPassword(this.newPassword),

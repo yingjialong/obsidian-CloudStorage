@@ -1,9 +1,10 @@
 import { TFile } from "obsidian";
-import { LINK_BASE_URL } from "../constants";
+import { getLinkBaseUrl } from "../constants";
 import CloudStoragePlugin from "../main";
 import { CloudStorageSettings } from "../types";
 
 export async function updateFileReferencesForS3(plugin: CloudStoragePlugin, settings: CloudStorageSettings, originalName: string, fileKey: string, fileExtension: string, bucketid: string, public_code: string, private_code: string, currentPage: TFile | null = null) {
+    const linkBaseUrl = getLinkBaseUrl();
     let allMarkdownFiles: TFile[] = [];
     if (currentPage) {
         allMarkdownFiles.push(currentPage);
@@ -42,7 +43,7 @@ export async function updateFileReferencesForS3(plugin: CloudStoragePlugin, sett
                 if (settings.storageType === "custom")
                     url = encodeURI(`${settings.customS3BaseUrl}/${fileKey}`)
                 else
-                    url = encodeURI(`${LINK_BASE_URL}/${safetyType}/${bucketid}/${safetyCode}/${fileKey}`)
+                    url = encodeURI(`${linkBaseUrl}/${safetyType}/${bucketid}/${safetyCode}/${fileKey}`)
                 const content = await plugin.app.vault.read(file);
                 const replace_originalName = originalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 let newContent = content;
@@ -74,6 +75,7 @@ export async function updateFileReferencesForS3(plugin: CloudStoragePlugin, sett
 }
 
 export async function updateFileReferencesSecondary(plugin: CloudStoragePlugin, settings: CloudStorageSettings, originalName: string, fileKey: string, fileExtension: string, bucketid: string, public_code: string, private_code: string, currentPage: TFile | null = null) {
+    const linkBaseUrl = getLinkBaseUrl();
     let allMarkdownFiles: TFile[] = [];
     if (currentPage) {
         allMarkdownFiles.push(currentPage);
@@ -97,7 +99,7 @@ export async function updateFileReferencesSecondary(plugin: CloudStoragePlugin, 
                 if (settings.storageType === "custom")
                     url = encodeURI(`${settings.customS3BaseUrl}/${fileKey}`)
                 else
-                    url = encodeURI(`${LINK_BASE_URL}/${safetyType}/${bucketid}/${safetyCode}/${fileKey}`)
+                    url = encodeURI(`${linkBaseUrl}/${safetyType}/${bucketid}/${safetyCode}/${fileKey}`)
                 const content = await plugin.app.vault.read(file);
                 const replace_originalName = originalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 let newContent = content;
