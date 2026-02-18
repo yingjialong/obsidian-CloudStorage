@@ -787,6 +787,15 @@ export class CloudStorageSettingTab extends PluginSettingTab {
                 .setCta()
                 .onClick(async () => {
                     actionDone(this.plugin, ButtonText.SignUp);
+                    // 注册前先验证邮箱和密码，避免用户走完区域选择后才发现无效
+                    if (!validateEmail(this.plugin.settings.userInfo.email)) {
+                        popNotice(true, 'Please enter a valid email address.');
+                        return;
+                    }
+                    if (!this.tempPassword) {
+                        popNotice(true, 'Please enter a password (at least 8 characters).');
+                        return;
+                    }
                     this.registerButton = button.buttonEl;
                     this.registerButton.disabled = true;
                     try {

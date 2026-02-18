@@ -16,7 +16,7 @@ interface RecoverySelection {
 }
 
 /**
- * v7 恢复弹窗：两阶段流程
+ * 数据恢复弹窗：两阶段流程
  * scan -> preview -> 用户选择/编辑邮箱 -> execute -> 生成恢复报告
  */
 export class RecoverAccountModal extends Modal {
@@ -50,14 +50,16 @@ export class RecoverAccountModal extends Modal {
         const { contentEl } = this;
         contentEl.empty();
 
-        contentEl.createEl('h2', { text: 'Batch Data Recovery (v7)' });
+        // 标题：去掉 (v7)
+        contentEl.createEl('h2', { text: 'Data Recovery' });
+        // 描述：面向用户的专业说明
         contentEl.createEl('p', {
-            text: 'This process scans your vault links, previews recoverable accounts, lets you edit target emails, then executes recovery account-by-account.',
+            text: 'This tool scans your vault for existing OBCS cloud links and helps restore access to your files. The process is safe and will not modify your current vault files.',
             cls: 'custom-setting-item-description'
         });
 
         this.statusEl = contentEl.createEl('p', {
-            text: 'Click "Scan and Preview" to begin.',
+            text: 'Click the button below to start scanning your vault.',
             cls: 'recovery-status-text'
         });
 
@@ -66,7 +68,7 @@ export class RecoverAccountModal extends Modal {
 
         this.startBtn = new ButtonComponent(this.buttonContainer);
         this.startBtn
-            .setButtonText('Scan and Preview')
+            .setButtonText('Start Scanning')
             .setCta()
             .onClick(() => this.startPreview());
     }
@@ -81,6 +83,23 @@ export class RecoverAccountModal extends Modal {
         this.resolve(result);
     }
 
+    /**
+     * 将候选状态码转为用户可读文本
+     */
+    private getStatusText(status: string): string {
+        switch (status) {
+            case 'ELIGIBLE': return 'Ready to recover';
+            case 'ALREADY_RECOVERED': return 'Already recovered';
+            case 'VERIFY_FAILED': return 'Verification failed';
+            case 'VERIFY_FAILED_NO_RELEVANT_LINKS': return 'No matching links found';
+            case 'TOO_MANY_FILES': return 'Too many files to recover';
+            default: return status;
+        }
+    }
+
+    /**
+     * 扫描 vault 并获取预览结果
+     */
     private async startPreview() {
         this.startBtn.setDisabled(true);
         this.candidateContainer.empty();
@@ -88,25 +107,25 @@ export class RecoverAccountModal extends Modal {
         this.previewId = null;
 
         try {
-            this.setStatus('Scanning vault for OBCS links...');
+            this.setStatus('Scanning your vault for cloud links...');
             const scanResult = await scanVaultForObcsLinks(this.app);
 
             if (scanResult.folder_ids.length === 0 || scanResult.links.length === 0) {
-                this.setStatus('No valid OBCS links found. Cannot perform self-service recovery.');
+                this.setStatus('No OBCS cloud links were found in your vault. Recovery requires at least one cloud link to proceed.');
                 this.startBtn.setDisabled(false);
                 return;
             }
 
-            this.setStatus(`Previewing candidates from ${scanResult.folder_ids.length} folder_id(s)...`);
+            this.setStatus(`Analyzing ${scanResult.folder_ids.length} data source(s), please wait...`);
             const preview = await recoveryPreview(scanResult.folder_ids, scanResult.links);
             if (!preview) {
-                this.setStatus('Preview request failed: no response.');
+                this.setStatus('Unable to connect to the server. Please check your network and try again.');
                 this.startBtn.setDisabled(false);
                 return;
             }
 
             if (preview.error_code !== 0 || !preview.preview_id || !preview.candidates) {
-                this.setStatus(`Preview failed: ${preview.error_message ?? `error_code=${preview.error_code}`}`);
+                this.setStatus(`Scan failed: ${preview.error_message ?? `error code ${preview.error_code}`}`);
                 this.startBtn.setDisabled(false);
                 return;
             }
@@ -114,21 +133,32 @@ export class RecoverAccountModal extends Modal {
             this.previewId = preview.preview_id;
             this.renderCandidates(preview.candidates);
             this.setStatus(
-                `Preview ready: ${preview.candidates.length} candidate(s), expires in ${preview.expires_in ?? 0}s.`
+                `Found ${preview.candidates.length} account(s). Please review the results below and start recovery when ready.`
             );
+            // 扫描成功后隐藏扫描按钮，不再需要重新扫描
+            this.startBtn.buttonEl.style.display = 'none';
         } catch (error: any) {
             console.error('Recovery preview error:', error);
-            this.setStatus(`Preview error: ${error?.message ?? error}`);
-        } finally {
+            this.setStatus(`An error occurred: ${error?.message ?? error}`);
             this.startBtn.setDisabled(false);
         }
     }
 
+    /**
+     * 渲染候选账户列表
+     */
     private renderCandidates(candidates: RecoveryPreviewCandidate[]) {
         this.candidateContainer.empty();
 
+        // 操作说明：解释 toggle 和邮箱的含义
+        this.candidateContainer.createEl('p', {
+            text: 'Below are the accounts found from your vault links. Use the toggle to select which accounts to recover. The email on the right is the target account where your data will be restored — you can modify it if needed.',
+            cls: 'custom-setting-item-description'
+        });
+
         for (const candidate of candidates) {
             const isEligible = candidate.status === 'ELIGIBLE';
+            const statusText = this.getStatusText(candidate.status);
 
             this.selections.set(candidate.candidate_id, {
                 selected: isEligible,
@@ -136,15 +166,19 @@ export class RecoverAccountModal extends Modal {
                 candidate,
             });
 
+            // 名称：显示邮箱（用户可识别），而非 folder_id
+            const displayName = candidate.default_email || `Account ${candidate.candidate_id.slice(0, 8)}`;
+
             new Setting(this.candidateContainer)
-                .setName(`${candidate.folder_id} · ${candidate.status}`)
+                .setName(displayName)
                 .setDesc(
-                    `folder=${candidate.folder_name} | matched=${candidate.matched_links}/${candidate.relevant_links} | files=${candidate.total_s3_files}`
+                    `${statusText} | Found ${candidate.total_s3_files} files`
                 )
                 .addToggle(toggle => {
                     toggle
                         .setValue(isEligible)
                         .setDisabled(!isEligible)
+                        .setTooltip(isEligible ? 'Toggle ON to include in recovery' : `Cannot recover: ${statusText}`)
                         .onChange(value => {
                             const current = this.selections.get(candidate.candidate_id);
                             if (!current) return;
@@ -153,7 +187,7 @@ export class RecoverAccountModal extends Modal {
                 })
                 .addText(text => {
                     text
-                        .setPlaceholder('target email')
+                        .setPlaceholder('Target email for recovery')
                         .setValue(candidate.default_email)
                         .setDisabled(!isEligible)
                         .onChange(value => {
@@ -164,44 +198,48 @@ export class RecoverAccountModal extends Modal {
                 });
         }
 
+        // 添加执行恢复按钮
         if (!this.executeBtn) {
             this.executeBtn = new ButtonComponent(this.buttonContainer);
             this.executeBtn
-                .setButtonText('Execute Recovery')
+                .setButtonText('Start Recovery')
                 .setCta()
                 .onClick(() => this.executeRecovery());
         }
     }
 
+    /**
+     * 执行数据恢复
+     */
     private async executeRecovery() {
         if (!this.previewId) {
-            this.setStatus('No preview_id found. Please run preview first.');
+            this.setStatus('Please scan your vault first before starting recovery.');
             return;
         }
 
+        // 收集用户选择的候选项
         const recoveries = [] as Array<{ candidate_id: string; target_email: string }>;
         for (const [candidateId, selection] of this.selections) {
             if (!selection.selected) continue;
             if (!validateEmail(selection.targetEmail)) {
-                this.setStatus(`Invalid email: ${selection.targetEmail}`);
+                this.setStatus(`Invalid email address: ${selection.targetEmail}. Please correct it and try again.`);
                 return;
             }
             recoveries.push({ candidate_id: candidateId, target_email: selection.targetEmail });
         }
 
         if (recoveries.length === 0) {
-            this.setStatus('Please select at least one eligible candidate.');
+            this.setStatus('Please select at least one account to recover.');
             return;
         }
 
-        this.startBtn.setDisabled(true);
         this.executeBtn?.setDisabled(true);
 
         try {
-            this.setStatus(`Executing recovery for ${recoveries.length} candidate(s)...`);
+            this.setStatus(`Recovering data for ${recoveries.length} account(s), this may take a moment...`);
             const executeResp = await recoveryExecute(this.previewId, recoveries);
             if (!executeResp) {
-                this.setStatus('Execute request failed: no response.');
+                this.setStatus('Unable to connect to the server. Please check your network and try again.');
                 return;
             }
 
@@ -210,11 +248,13 @@ export class RecoverAccountModal extends Modal {
             const failedCount = summary?.total_failed ?? 0;
             const skippedCount = summary?.total_skipped ?? 0;
 
+            // 生成恢复报告
             const reportFile = await this.writeRecoveryReport(executeResp);
             if (reportFile) {
                 this.showReportSavedModal(reportFile);
             }
 
+            // 恢复成功后更新本地设置
             if (successCount > 0 && executeResp.results) {
                 const firstSuccess = executeResp.results.find(r => r.status === 'SUCCESS');
                 if (firstSuccess) {
@@ -225,22 +265,24 @@ export class RecoverAccountModal extends Modal {
                 }
             }
 
-            this.setStatus(`Recovery finished: success=${successCount}, failed=${failedCount}, skipped=${skippedCount}.`);
+            this.setStatus(`Recovery complete: ${successCount} succeeded, ${failedCount} failed, ${skippedCount} skipped.`);
 
             if (successCount > 0) {
-                popNotice(true, `Recovery completed. Success=${successCount}, Failed=${failedCount}, Skipped=${skippedCount}`);
+                popNotice(true, `Recovery complete! ${successCount} account(s) recovered successfully.`);
                 this.settle(true);
                 this.close();
             }
         } catch (error: any) {
             console.error('Recovery execute error:', error);
-            this.setStatus(`Execute error: ${error?.message ?? error}`);
+            this.setStatus(`Recovery failed: ${error?.message ?? error}`);
         } finally {
-            this.startBtn.setDisabled(false);
             this.executeBtn?.setDisabled(false);
         }
     }
 
+    /**
+     * 生成恢复报告文件
+     */
     private async writeRecoveryReport(executeResp: RecoveryExecuteResponse): Promise<TFile | null> {
         const now = new Date();
         const stamp = now
@@ -297,6 +339,9 @@ export class RecoverAccountModal extends Modal {
         return await this.app.vault.create(path, lines.join('\n'));
     }
 
+    /**
+     * 显示报告保存成功弹窗
+     */
     private showReportSavedModal(file: TFile) {
         const adapter: any = this.app.vault.adapter as any;
         const basePath = typeof adapter?.getBasePath === 'function' ? adapter.getBasePath() : '';
@@ -305,7 +350,7 @@ export class RecoverAccountModal extends Modal {
         const modal = new Modal(this.app);
         modal.onOpen = () => {
             const { contentEl } = modal;
-            contentEl.createEl('h3', { text: 'Recovery report created' });
+            contentEl.createEl('h3', { text: 'Recovery Report Saved' });
             contentEl.createEl('p', { text: absolutePath });
 
             const container = contentEl.createDiv({ cls: 'custom-modal-button-container' });

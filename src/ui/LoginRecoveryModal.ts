@@ -37,21 +37,21 @@ export class LoginRecoveryModal extends Modal {
 
         contentEl.createEl('h2', { text: 'Account Recovery' });
         contentEl.createEl('p', {
-            text: `No account found for ${this.email}. You can run batch recovery or register as a new user.`
+            text: `No account found for "${this.email}". If you have used OBCS before, you can try recovering your data. Otherwise, you can register as a new account.`
         });
 
         this.statusEl = contentEl.createEl('p', {
-            text: 'Choose an action.',
+            text: 'Please select an option below.',
             cls: 'recovery-status-text'
         });
 
         const buttonContainer = contentEl.createDiv({ cls: 'custom-modal-button-container' });
 
         new ButtonComponent(buttonContainer)
-            .setButtonText('Start recovery')
+            .setButtonText('Recover my data')
             .setCta()
             .onClick(async () => {
-                this.statusEl.setText('Opening recovery workflow...');
+                this.statusEl.setText('Opening recovery tool...');
                 const recovered = await new Promise<boolean>((resolve, reject) => {
                     const modal = new RecoverAccountModal(this.app, this.plugin, resolve, reject);
                     modal.open();
@@ -60,12 +60,12 @@ export class LoginRecoveryModal extends Modal {
                     this.settle('recovered');
                     this.close();
                 } else {
-                    this.statusEl.setText('No account recovered. You can register as a new user.');
+                    this.statusEl.setText('Recovery did not find matching data. You can register as a new account.');
                 }
             });
 
         new ButtonComponent(buttonContainer)
-            .setButtonText('Register as new user')
+            .setButtonText('Register new account')
             .onClick(() => {
                 this.settle('register');
                 this.close();

@@ -276,7 +276,7 @@ export class UserTypeModal extends Modal {
 
         // 恢复选项说明文字
         contentEl.createEl('p', {
-            text: 'If you used OBCS cloud storage before, choose "Recover my data" to restore your files.',
+            text: 'If you have previously used OBCS and need to restore access to your cloud files, choose "Recover my data".',
             cls: 'custom-setting-item-description'
         });
     }
@@ -319,11 +319,11 @@ export class AccountNotFoundModal extends Modal {
         });
 
         const list = contentEl.createEl('ul');
-        list.createEl('li', { text: '1. The email address is incorrect' });
-        list.createEl('li', { text: '2. Your account data was lost due to a database issue' });
+        list.createEl('li', { text: '1. The email address may be incorrect' });
+        list.createEl('li', { text: '2. Your account needs to be restored (e.g., after a system update or migration)' });
 
         contentEl.createEl('p', {
-            text: 'If your email is correct, we can try to recover your data from cloud storage.',
+            text: 'If you are sure this email is correct and you have used OBCS before, we can scan your vault to help restore your data.',
             cls: 'custom-setting-item-description'
         });
 
@@ -338,10 +338,10 @@ export class AccountNotFoundModal extends Modal {
                 this.close();
             });
 
-        // "邮箱正确，尝试恢复"按钮
+        // "确认邮箱，开始恢复"按钮
         const recoverBtn = new ButtonComponent(buttonContainer);
         recoverBtn
-            .setButtonText('Email is correct, try recovery')
+            .setButtonText('Confirm email, start recovery')
             .setCta()
             .onClick(() => {
                 this.settle(true);
