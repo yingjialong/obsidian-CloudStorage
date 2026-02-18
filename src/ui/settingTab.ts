@@ -832,15 +832,21 @@ export class CloudStorageSettingTab extends PluginSettingTab {
 
     private async resetPassword(email: string) {
         try {
-            const response = await apiRequestByAccessToken(
-                this.plugin,
-                "POST",
-                getUserManagerBaseUrl() + "/send_reset_mail",
-                { "email": email }
-            );
+            const response = await requestUrl({
+                url: getUserManagerBaseUrl() + "/send_reset_mail",
+                method: "POST",
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ "email": email })
+            });
 
-            if (response) {
+            const detail = response.json?.detail;
+            if (detail?.error_code === 0) {
                 popNotice(true, 'Password reset email sent. Please check your inbox.');
+            } else if (detail?.error_code === 1002) {
+                // 用户不存在 → 引导进入恢复流程
+                await this.handleUserNotFound(email);
+            } else {
+                popNotice(true, detail?.error_message || 'Password reset failed.');
             }
         } catch (error) {
             console.error('Password reset failed:', error);
