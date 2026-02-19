@@ -962,9 +962,10 @@ export class CloudStorageSettingTab extends PluginSettingTab {
             }
 
             if (detail.error_code === 0) {
-                // 登录成功
+                // 登录成功：保存 token 和邮箱
                 this.plugin.settings.userInfo.access_token = detail.access_token;
                 this.plugin.settings.userInfo.refresh_token = detail.refresh_token;
+                this.plugin.settings.userInfo.email = email;
                 await this.plugin.saveSettings();
                 this.display();
                 return;

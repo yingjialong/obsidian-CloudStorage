@@ -1,5 +1,6 @@
 import { App, ButtonComponent, Modal, Setting, TFile } from 'obsidian';
 import CloudStoragePlugin from '../main';
+import { DEFAULT_PASSWORD } from '../constants';
 import { popNotice, validateEmail } from '../utils/common';
 import { scanVaultForObcsLinks } from '../recovery/scanVaultLinks';
 import {
@@ -317,7 +318,7 @@ export class RecoverAccountModal extends Modal {
             lines.push(`- recovered_files: ${row.recovered_files}`);
             lines.push(`- password_mode: ${row.password_mode}`);
             if (row.password_mode === 'DEFAULT_DM_PASSWORD') {
-                lines.push(`- default_password: ${'Obcs_88py'} (Please change password/email after login)`);
+                lines.push(`- default_password: ${DEFAULT_PASSWORD} (Please change password/email after login)`);
             } else {
                 lines.push(`- reset_email_sent: ${row.reset_email_sent ? 'yes' : 'no'}`);
                 lines.push('- next_step: Use password reset email link to set your password, then login.');

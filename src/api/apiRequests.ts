@@ -4,19 +4,6 @@ import CloudStoragePlugin from "../main";
 import { handleResponse, popNotice, safeGetSettingsValue } from "../utils/common";
 import { RecoveryLink } from '../recovery/scanVaultLinks';
 
-/** 恢复 API 响应结构 */
-export interface RecoveryResponse {
-    error_code: number;
-    access_token?: string;
-    refresh_token?: string;
-    email?: string;
-    recovered_files?: number;
-    matched_links?: number;
-    total_s3_files?: number;
-    error_message?: string;
-    password_reset_sent?: boolean;  // 恢复后是否已发送密码重置链接
-}
-
 export interface RecoveryPreviewCandidate {
     candidate_id: string;
     folder_id: string;
@@ -302,12 +289,18 @@ export async function recoveryPreview(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ folder_ids, links }),
     });
+    // 超时控制：请求完成后清除定时器，避免内存泄漏
+    let timerId: ReturnType<typeof setTimeout>;
     const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('Preview request timed out (120s)')), TIMEOUT_MS);
+        timerId = setTimeout(() => reject(new Error('Preview request timed out (120s)')), TIMEOUT_MS);
     });
 
-    const response = await Promise.race([fetchPromise, timeoutPromise]);
-    return response.json?.detail ?? null;
+    try {
+        const response = await Promise.race([fetchPromise, timeoutPromise]);
+        return response.json?.detail ?? null;
+    } finally {
+        clearTimeout(timerId!);
+    }
 }
 
 export async function recoveryExecute(
@@ -323,55 +316,17 @@ export async function recoveryExecute(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ preview_id, recoveries }),
     });
+    // 超时控制：请求完成后清除定时器，避免内存泄漏
+    let timerId: ReturnType<typeof setTimeout>;
     const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('Execute request timed out (300s)')), TIMEOUT_MS);
+        timerId = setTimeout(() => reject(new Error('Execute request timed out (300s)')), TIMEOUT_MS);
     });
 
-    const response = await Promise.race([fetchPromise, timeoutPromise]);
-    return response.json?.detail ?? null;
-}
-
-/**
- * 调用灾难恢复 API，重建用户数据库记录。
- * 不使用 apiRequestByAccessToken（恢复时无 token），直接使用 requestUrl。
- * 通过 Promise.race 实现 300 秒超时（大账号恢复可能较慢）。
- *
- * @param email - 用户邮箱
- * @param password - SHA-256 hash（可选，为空则服务端生成随机密码并发重置链接）
- * @param folder_id - 单个 folder_id（向后兼容，可选）
- * @param folder_ids - 多个候选 folder_id（新增，可选）
- * @param links - 从 vault 扫描到的恢复链接
- */
-export async function recoverAccount(
-    email: string,
-    password: string | null,          // SHA-256 hash（可选）
-    folder_id: string | null,         // 向后兼容（可选）
-    folder_ids: string[] | null,      // 多个候选（新增）
-    links: RecoveryLink[]
-): Promise<RecoveryResponse | null> {
-    const TIMEOUT_MS = 300000;  // 300秒超时
-    const userManagerBaseUrl = getUserManagerBaseUrl();
-
-    // 构建请求体：仅传入有值的字段
-    const body: Record<string, unknown> = { email, links };
-    if (password) body.password = password;
-    if (folder_ids && folder_ids.length > 0) {
-        body.folder_ids = folder_ids;
-    } else if (folder_id) {
-        body.folder_id = folder_id;
+    try {
+        const response = await Promise.race([fetchPromise, timeoutPromise]);
+        return response.json?.detail ?? null;
+    } finally {
+        clearTimeout(timerId!);
     }
-
-    const fetchPromise = requestUrl({
-        url: `${userManagerBaseUrl}/recover_account`,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('Recovery request timed out (300s)')), TIMEOUT_MS);
-    });
-
-    const response = await Promise.race([fetchPromise, timeoutPromise]);
-    return response.json?.detail ?? null;
 }
+

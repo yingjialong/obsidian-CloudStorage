@@ -3,3 +3,9 @@ node_modules/
 .DS_Store
 data.json
 main.js
+
+# 私有文件：不应公开到仓库
+.claude/
+CLAUDE.md
+docs/Task-detail/
+docs/Task_history.md
