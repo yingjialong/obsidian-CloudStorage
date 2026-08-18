@@ -1,3 +1,5 @@
+
+
 # Cloud Storage
 [English](README.md) | [中文](README_ZH.md)
 
@@ -79,7 +81,7 @@ Here are some quick video demonstrations to help you get started with Cloud Stor
 2. Find the "Storage Type" dropdown.
 3. Choose between:
    - "Plugin-provided Storage": Uses our secure cloud storage solution.
-   - "Custom S3-compatible Storage": Allows you to use your own S3 storage (coming soon).
+   - "Custom S3-compatible Storage": Allows you to use your own S3 storage.
 
 ### Advanced Features (Premium)
 
